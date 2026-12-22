@@ -1964,6 +1964,47 @@
 //    (agregado con Claude). Las coordenadas se guardan en puntos PDF reales
 //    de la página final: X desde la izquierda, Y desde abajo (como pdf-lib).
 // =========================================================================
+
+// =========================================================================
+// 6b. CARACTERES ESPECIALES (agregado con Claude)
+//     Las fuentes estándar del PDF (Helvetica, WinAnsi) no tienen flechas,
+//     ≥, ≤, letras griegas ni emojis. En vez de fallar, se reemplazan por un
+//     equivalente legible antes de dibujar (texto suelto y campos del TAC).
+// =========================================================================
+const PDF_REEMPLAZOS = {
+    '↑': '(+)', '↓': '(-)', '⬆': '(+)', '⬇': '(-)', '→': '->', '←': '<-', '↔': '<->', '⇒': '=>', '⇐': '<=', '➡': '->',
+    '≥': '>=', '≤': '<=', '≠': '!=', '≈': '~', '∼': '~', '√': 'raiz', '∞': 'inf', '∆': 'delta', 'Δ': 'delta', 'δ': 'delta',
+    'α': 'alfa', 'β': 'beta', 'γ': 'gama', 'κ': 'kappa', 'λ': 'lambda', 'μ': 'µ', 'Ω': 'ohm', 'ω': 'omega',
+    '✓': 'si', '✔': 'si', '✗': 'x', '✘': 'x', '·': '·', '\t': ' ', '\u00A0': ' ', '\u2009': ' ', '\u202F': ' ',
+    '⁰': '0', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '₀': '0', '₁': '1', '₂': '2', '₃': '3'
+};
+function pdfTextoSeguro(font, texto) {
+    if (texto === undefined || texto === null) return texto;
+    let set = font.__cs;
+    if (!set) {
+        try { set = font.__cs = new Set(font.getCharacterSet()); } catch (e) { return texto; }
+    }
+    let out = '';
+    for (const ch of String(texto)) {
+        const cp = ch.codePointAt(0);
+        if (set.has(cp) || ch === '\n' || ch === '\r') { out += ch; continue; }
+        if (PDF_REEMPLAZOS[ch] !== undefined) {
+            for (const c of PDF_REEMPLAZOS[ch]) if (set.has(c.codePointAt(0))) out += c;
+            continue;
+        }
+        for (const c of ch.normalize('NFKD')) if (set.has(c.codePointAt(0))) out += c; // emojis y otros: se omiten
+    }
+    return out;
+}
+(function () {
+    try {
+        const P = PDFLib.PDFFont.prototype;
+        const enc = P.encodeText, ancho = P.widthOfTextAtSize;
+        P.encodeText = function (t) { return enc.call(this, pdfTextoSeguro(this, t)); };
+        P.widthOfTextAtSize = function (t, s) { return ancho.call(this, pdfTextoSeguro(this, t), s); };
+    } catch (e) { console.warn('No se pudo instalar el filtro de caracteres', e); }
+})();
+
 const CP_STORAGE_KEY = 'tacic_campos_personalizados_v1';
 let camposPersonalizados = [];
 let ultimoPdfGenerado = null; // { bytes, nombre }
